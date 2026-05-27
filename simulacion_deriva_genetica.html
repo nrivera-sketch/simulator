@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulación: Deriva Génica y Efecto Cuello de Botella</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #f5f4f0;
+    color: #1a1a18;
+    min-height: 100vh;
+    padding: 24px 16px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    border: 0.5px solid rgba(0,0,0,0.12);
+    padding: 24px;
+    max-width: 760px;
+    margin: 0 auto;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+  }
+  h1 {
+    font-size: 17px;
+    font-weight: 500;
+    color: #1a1a18;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 13px;
+    color: #6b6b68;
+    margin-bottom: 16px;
+  }
+  .header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .gen-label { font-size: 13px; color: #6b6b68; }
+  #gen-num { font-size: 24px; font-weight: 500; margin-left: 6px; }
+  #legend { display: flex; gap: 10px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 4px; }
+  .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .legend-name { font-size: 12px; color: #6b6b68; }
+  .legend-pct { font-size: 12px; font-weight: 500; color: #1a1a18; }
+  .canvas-wrap {
+    border-radius: 12px;
+    border: 0.5px solid rgba(0,0,0,0.1);
+    overflow: hidden;
+    background: #f5f4f0;
+  }
+  canvas { display: block; width: 100%; }
+  #msg {
+    margin: 7px 0 5px;
+    min-height: 22px;
+    font-size: 13px;
+    color: #6b6b68;
+    text-align: center;
+    padding: 0 8px;
+  }
+  .section-label {
+    font-size: 11px;
+    color: #888780;
+    margin-bottom: 3px;
+    margin-top: 10px;
+  }
+  #flow-scroll {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 0.5px solid rgba(0,0,0,0.1);
+    background: #f5f4f0;
+    margin-bottom: 12px;
+  }
+  #flow-canvas { display: block; }
+  .controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 12px;
+  }
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 0.5px solid rgba(0,0,0,0.2);
+    background: transparent;
+    color: #1a1a18;
+    cursor: pointer;
+    transition: background .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button:hover { background: #f5f4f0; }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+  #btn-cat { font-weight: 500; }
+  .slider-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .slider-group label { font-size: 13px; color: #6b6b68; }
+  input[type=range] { width: 80px; accent-color: #378ADD; }
+  #sld-val { font-size: 14px; font-weight: 500; min-width: 20px; }
+  .sld-unit { font-size: 12px; color: #6b6b68; }
+  .badge-mut {
+    display: inline-block;
+    background: rgba(224,67,154,0.12);
+    color: #c0306a;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+  .footer-note {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 0.5px solid rgba(0,0,0,0.08);
+    font-size: 11px;
+    color: #aaa;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Deriva génica — Efecto cuello de botella</h1>
+  <p class="subtitle">Cada pelotita = un individuo. Su color = una variante fenotípica. El azar decide quién sobrevive.</p>
+
+  <div class="header-row">
+    <div>
+      <span class="gen-label">Generación</span>
+      <span id="gen-num">0</span>
+    </div>
+    <div id="legend"></div>
+  </div>
+
+  <div class="canvas-wrap">
+    <canvas id="pop-canvas" width="680" height="250"></canvas>
+  </div>
+
+  <div id="msg">Cargando simulación...</div>
+
+  <div class="section-label">Tendencia de frecuencias en el tiempo</div>
+  <div class="canvas-wrap" style="margin-bottom:10px;">
+    <canvas id="line-canvas" width="680" height="88"></canvas>
+  </div>
+
+  <div class="section-label">Árbol de frecuencias → antiguo a reciente &nbsp;(desplaza para ver más generaciones)</div>
+  <div id="flow-scroll">
+    <canvas id="flow-canvas"></canvas>
+  </div>
+
+  <div class="controls">
+    <button id="btn-reset" onclick="resetSim()">↺ Nueva población</button>
+    <button id="btn-cat" id="btn-cat" onclick="triggerCat()">⚡ ¡Catástrofe!</button>
+    <button id="btn-mut" onclick="addMutation()">✦ Nueva mutación</button>
+    <div class="slider-group">
+      <label for="sld">Sobrevivientes:</label>
+      <input id="sld" type="range" min="3" max="18" value="10" step="1"
+             oninput="document.getElementById('sld-val').textContent=this.value">
+      <span id="sld-val">10</span>
+      <span class="sld-unit">de 60</span>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    <strong>¿Cómo se usa?</strong> (1) Presiona <em>¡Catástrofe!</em> para simular un evento que elimina la mayoría de individuos al azar. 
+    Los sobrevivientes se reproducen hasta restaurar la población. (2) Usa <em>Nueva mutación</em> para introducir una variante nueva y ver si el azar la propaga o la elimina. 
+    (3) Ajusta el slider para controlar qué tan severo es el cuello de botella. Repite el proceso varias veces y observa cómo cambian el árbol y la línea de tendencias. 
+    <br><br>Conceptos que ilustra: deriva génica · efecto cuello de botella · efecto fundador · fijación de alelos.
+  </div>
+</div>
+
+<script>
+const BASE_COLORS=[
+  {name:'Púrpura',h:'#7F77DD'},{name:'Coral',h:'#D85A30'},
+  {name:'Verde',h:'#1D9E75'},{name:'Azul',h:'#378ADD'},{name:'Ámbar',h:'#EF9F27'}
+];
+const MUT_COLORS=[
+  {name:'Rosa',h:'#E0439A'},{name:'Rojo',h:'#A32D2D'},
+  {name:'Lima',h:'#90C53F'},{name:'Pizarra',h:'#5B7FA6'}
+];
+let COLORS=[...BASE_COLORS];
+
+const POP=60,R=9;
+let W=680,H=250;
+const FMX=20,FMY=16,FCH=92,FLBL=18,FH=FMX+FCH+FLBL+8;
+const FCOL=36,FGAP=52,FSTEP=FCOL+FGAP;
+
+let balls=[],gen=0,phase='idle',phaseT=0,locked=false;
+let survivorSet=new Set(),spawnQ=[],spawnIdx=0,lastT=0,raf;
+let history=[];
+
+const pC=document.getElementById('pop-canvas'),pX=pC.getContext('2d');
+
+function resizeCanvas(){
+  const cw=pC.parentElement.clientWidth||680;
+  W=cw;H=Math.round(cw*250/680);
+  pC.width=W;pC.height=H;
+  const lc=document.getElementById('line-canvas');
+  lc.width=cw;lc.height=88;
+  updCharts();
+}
+window.addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(resizeCanvas,200);});
+
+class Ball{
+  constructor(x,y,ci){
+    this.x=x;this.y=y;this.ci=ci;
+    this.vx=(Math.random()-.5)*.5;this.vy=(Math.random()-.5)*.5;
+    this.a=1;this.sc=1;this.ring=0;
+  }
+}
+
+function rp(){return[R+Math.random()*(W-2*R),R+Math.random()*(H-2*R)];}
+function shuf(a){for(let i=a.length-1;i>0;i--){const j=0|Math.random()*(i+1);[a[i],a[j]]=[a[j],a[i]];}}
+function padC(c){const r=[...c];while(r.length<COLORS.length)r.push(0);return r;}
+function setMsg(t){document.getElementById('msg').textContent=t;}
+function updBtns(){['btn-reset','btn-cat','btn-mut'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=locked;});}
+
+function mkBalls(){
+  balls=[];
+  const p=Array.from({length:POP},()=>0|Math.random()*COLORS.length);
+  shuf(p);p.forEach(ci=>{const[x,y]=rp();balls.push(new Ball(x,y,ci));});
+}
+function getCounts(){
+  const c=new Array(COLORS.length).fill(0);
+  balls.forEach(b=>{if(b.a>.5&&b.ci<c.length)c[b.ci]++;});return c;
+}
+
+function updLegend(counts){
+  const tot=counts.reduce((a,b)=>a+b,0);
+  document.getElementById('legend').innerHTML=COLORS.map((c,i)=>{
+    const v=counts[i]||0;if(!v)return'';
+    const pct=tot>0?Math.round(v/tot*100):0;
+    return`<span class="legend-item">
+      <span class="legend-dot" style="background:${c.h}"></span>
+      <span class="legend-name">${c.name}</span>
+      <span class="legend-pct">${pct}%</span>
+    </span>`;
+  }).join('');
+}
+
+function recordHist(counts,mut=false){history.push({gen,counts:padC(counts),mut});}
+
+function drawLine(){
+  const lc=document.getElementById('line-canvas');
+  const LW=lc.width;lc.height=88;
+  const lx=lc.getContext('2d');lx.clearRect(0,0,LW,88);
+  const MX=32,MY=7,CW=LW-MX-10,CH=60,n=history.length;
+  [0,25,50,75,100].forEach(p=>{
+    const y=MY+CH-p/100*CH;
+    lx.strokeStyle='rgba(140,140,140,.15)';lx.lineWidth=.5;lx.setLineDash([3,3]);
+    lx.beginPath();lx.moveTo(MX,y);lx.lineTo(MX+CW,y);lx.stroke();lx.setLineDash([]);
+    lx.fillStyle='rgba(100,100,100,.65)';lx.font='9px system-ui';
+    lx.textAlign='right';lx.textBaseline='middle';lx.fillText(p+'%',MX-3,y);
+  });
+  lx.strokeStyle='rgba(140,140,140,.25)';lx.lineWidth=.5;
+  lx.beginPath();lx.moveTo(MX,MY);lx.lineTo(MX,MY+CH);lx.stroke();
+  if(!n)return;
+  const xOf=i=>n>1?MX+i/(n-1)*CW:MX+CW/2;
+  history.forEach((h,i)=>{
+    const x=xOf(i);
+    if(h.mut){
+      lx.strokeStyle='rgba(224,67,154,.35)';lx.lineWidth=1.5;lx.setLineDash([4,3]);
+      lx.beginPath();lx.moveTo(x,MY);lx.lineTo(x,MY+CH);lx.stroke();lx.setLineDash([]);
+      lx.fillStyle='rgba(224,67,154,.75)';lx.font='bold 10px system-ui';
+      lx.textAlign='center';lx.textBaseline='top';lx.fillText('✱',x,MY+CH+2);
+    } else {
+      lx.strokeStyle='rgba(140,140,140,.12)';lx.lineWidth=.5;
+      lx.beginPath();lx.moveTo(x,MY);lx.lineTo(x,MY+CH);lx.stroke();
+    }
+    lx.fillStyle='rgba(100,100,100,.55)';lx.font='9px system-ui';
+    lx.textAlign='center';lx.textBaseline='top';
+    lx.fillText('G'+h.gen,x,MY+CH+(h.mut?13:3));
+  });
+  COLORS.forEach((c,ci)=>{
+    if(!history.some(h=>(h.counts[ci]||0)>0))return;
+    lx.beginPath();let s=false;
+    history.forEach((h,i)=>{
+      const tot=h.counts.reduce((a,b)=>a+b,0);
+      const pct=tot>0?(h.counts[ci]||0)/tot:0;
+      const x=xOf(i),y=MY+CH-pct*CH;
+      s?lx.lineTo(x,y):(lx.moveTo(x,y),s=true);
+    });
+    lx.strokeStyle=c.h;lx.lineWidth=2;lx.lineJoin='round';lx.stroke();
+    history.forEach((h,i)=>{
+      const tot=h.counts.reduce((a,b)=>a+b,0);
+      const pct=tot>0?(h.counts[ci]||0)/tot:0;
+      lx.beginPath();lx.arc(xOf(i),MY+CH-pct*CH,2.5,0,Math.PI*2);
+      lx.fillStyle=c.h;lx.fill();
+    });
+  });
+}
+
+function drawFlow(){
+  const fc=document.getElementById('flow-canvas');
+  const sc=document.getElementById('flow-scroll');
+  const n=history.length;
+  const TW=Math.max((sc.clientWidth||680),FMX+FCOL+(n>1?(n-1)*FSTEP:0)+FMX+10);
+  fc.width=TW;fc.height=FH;fc.style.width=TW+'px';fc.style.height=FH+'px';
+  const fx=fc.getContext('2d');fx.clearRect(0,0,TW,FH);
+  function segs(gi){
+    const c=history[gi].counts,tot=c.reduce((a,b)=>a+b,0);
+    let cum=0;
+    return COLORS.map((_,ci)=>{
+      const h=tot>0?(c[ci]||0)/tot*FCH:0,y=FMY+cum;cum+=h;
+      return{h,y,pct:tot>0?Math.round((c[ci]||0)/tot*100):0};
+    });
+  }
+  for(let gi=0;gi<n-1;gi++){
+    const x1=FMX+gi*FSTEP+FCOL,x2=FMX+(gi+1)*FSTEP,mx=(x1+x2)/2;
+    const sa=segs(gi),sb=segs(gi+1);
+    sa.forEach((a,ci)=>{
+      const b=sb[ci];if(a.h<.5&&b.h<.5)return;
+      const hx=COLORS[ci].h;
+      const rv=parseInt(hx.slice(1,3),16),gv=parseInt(hx.slice(3,5),16),bv=parseInt(hx.slice(5,7),16);
+      fx.fillStyle=`rgba(${rv},${gv},${bv},.28)`;
+      fx.beginPath();
+      fx.moveTo(x1,a.y);fx.bezierCurveTo(mx,a.y,mx,b.y,x2,b.y);
+      fx.lineTo(x2,b.y+b.h);fx.bezierCurveTo(mx,b.y+b.h,mx,a.y+a.h,x1,a.y+a.h);
+      fx.closePath();fx.fill();
+    });
+    if(history[gi+1]&&history[gi+1].mut){
+      fx.strokeStyle='rgba(224,67,154,.5)';fx.lineWidth=1.5;fx.setLineDash([3,3]);
+      fx.beginPath();fx.moveTo(x2,FMY-10);fx.lineTo(x2,FMY+FCH+4);fx.stroke();fx.setLineDash([]);
+      fx.fillStyle='rgba(224,67,154,.8)';fx.font='bold 9px system-ui';
+      fx.textAlign='center';fx.textBaseline='bottom';fx.fillText('✱ mutación',x2+FCOL/2,FMY-2);
+    }
+  }
+  for(let gi=0;gi<n;gi++){
+    const x=FMX+gi*FSTEP;
+    segs(gi).forEach((s,ci)=>{
+      if(s.h<.5)return;
+      fx.fillStyle=COLORS[ci].h;fx.fillRect(x,s.y,FCOL,s.h);
+      if(s.h>13){
+        fx.fillStyle='rgba(255,255,255,.93)';fx.font='bold 9px system-ui';
+        fx.textAlign='center';fx.textBaseline='middle';
+        fx.fillText(s.pct+'%',x+FCOL/2,s.y+s.h/2);
+      }
+    });
+    const isMut=history[gi].mut;
+    fx.fillStyle=isMut?'rgba(200,50,130,.7)':'rgba(100,100,100,.6)';
+    fx.font=(isMut?'bold ':'')+'9px system-ui';
+    fx.textAlign='center';fx.textBaseline='top';
+    fx.fillText('G'+history[gi].gen,x+FCOL/2,FMY+FCH+5);
+  }
+  sc.scrollLeft=sc.scrollWidth;
+}
+
+function updCharts(){drawLine();drawFlow();}
+
+function drawBalls(){
+  pX.clearRect(0,0,W,H);
+  balls.forEach(b=>{
+    pX.save();pX.globalAlpha=b.a;pX.translate(b.x,b.y);pX.scale(b.sc,b.sc);
+    if(b.ring>0){
+      pX.beginPath();pX.arc(0,0,R+b.ring*5,0,Math.PI*2);
+      pX.strokeStyle='rgba(255,255,255,.88)';pX.lineWidth=2.5;pX.stroke();
+    }
+    pX.beginPath();pX.arc(0,0,R,0,Math.PI*2);
+    pX.fillStyle=b.ci<COLORS.length?COLORS[b.ci].h:'#888';pX.fill();
+    pX.beginPath();pX.arc(-2.5,-2.5,R*.3,0,Math.PI*2);
+    pX.fillStyle='rgba(255,255,255,.38)';pX.fill();
+    pX.restore();
+  });
+}
+
+function buildQ(){
+  const cc=new Array(COLORS.length).fill(0);
+  balls.forEach(b=>{if(b.ci<cc.length)cc[b.ci]++;});
+  const tot=balls.length,needed=POP-tot,q=[];
+  for(let i=0;i<needed;i++){
+    let r=0|Math.random()*tot,cum=0;
+    for(let ci=0;ci<COLORS.length;ci++){cum+=cc[ci];if(r<cum){q.push(ci);break;}}
+  }
+  shuf(q);return q;
+}
+
+let shakeA=0;
+function loop(ts){
+  const dt=Math.min((ts-lastT)/1000,.05);lastT=ts;phaseT+=dt;
+  if(phase==='idle'||phase==='highlight'){
+    balls.forEach(b=>{
+      b.vx+=(Math.random()-.5)*.09;b.vy+=(Math.random()-.5)*.09;
+      b.vx*=.96;b.vy*=.96;b.x+=b.vx;b.y+=b.vy;
+      if(b.x<R){b.x=R;b.vx=Math.abs(b.vx);}if(b.x>W-R){b.x=W-R;b.vx=-Math.abs(b.vx);}
+      if(b.y<R){b.y=R;b.vy=Math.abs(b.vy);}if(b.y>H-R){b.y=H-R;b.vy=-Math.abs(b.vy);}
+      if(b.sc<1)b.sc=Math.min(1,b.sc+dt*3);
+    });
+  }
+  if(phase==='shake'){
+    shakeA=15*(1-phaseT/1.2)*Math.sin(phaseT*32);
+    balls.forEach(b=>{
+      b.x=Math.max(R,Math.min(W-R,b.x+(Math.random()-.5)*Math.abs(shakeA)));
+      b.y=Math.max(R,Math.min(H-R,b.y+(Math.random()-.5)*Math.abs(shakeA)));
+    });
+    if(phaseT>=1.2){phase='die';phaseT=0;setMsg('La mayoría no sobrevive al evento...');}
+  }
+  if(phase==='die'){
+    const p=Math.min(phaseT/1.1,1);
+    balls.forEach((b,i)=>{if(!survivorSet.has(i)){b.a=1-p;b.sc=1-p*.6;}});
+    if(phaseT>=1.1){
+      balls=balls.filter((_,i)=>survivorSet.has(i));
+      balls.forEach(b=>{b.a=1;b.sc=1;b.ring=1;});
+      survivorSet=new Set(balls.map((_,i)=>i));
+      phase='highlight';phaseT=0;
+      updLegend(getCounts());
+      setMsg(`Solo ${balls.length} sobrevivientes al azar. Sus colores formarán la próxima generación.`);
+    }
+  }
+  if(phase==='highlight'){
+    balls.forEach(b=>{b.ring=.4+.6*Math.sin(phaseT*9);});
+    if(phaseT>=1.6){
+      balls.forEach(b=>{b.ring=0;});
+      phase='reproduce';phaseT=0;spawnQ=buildQ();spawnIdx=0;
+      setMsg('Los sobrevivientes se reproducen...');
+    }
+  }
+  if(phase==='reproduce'){
+    const iv=1.6/Math.max(1,spawnQ.length);
+    while(spawnIdx<spawnQ.length&&spawnIdx<=phaseT/iv){
+      const[x,y]=rp();const nb=new Ball(x,y,spawnQ[spawnIdx]);nb.sc=.05;balls.push(nb);spawnIdx++;
+    }
+    balls.forEach(b=>{if(b.sc<1)b.sc=Math.min(1,b.sc+dt*2.8);});
+    if(spawnIdx>=spawnQ.length&&phaseT>=2.3){
+      gen++;document.getElementById('gen-num').textContent=gen;
+      const c=getCounts();recordHist(c);updLegend(c);updCharts();
+      phase='idle';phaseT=0;locked=false;updBtns();
+      const nz=c.filter(v=>v>0).length;
+      if(nz===1){const ci=c.findIndex(v=>v>0);setMsg(`Fijación completa: toda la población es ${COLORS[ci].name}. El azar lo determinó.`);}
+      else setMsg(`Gen. ${gen} completa. ¿Cambiaron las proporciones? Aplica otra catástrofe o una mutación.`);
+    }
+  }
+  drawBalls();raf=requestAnimationFrame(loop);
+}
+
+function resetSim(){
+  if(locked)return;
+  cancelAnimationFrame(raf);
+  COLORS=[...BASE_COLORS];gen=0;phase='idle';phaseT=0;locked=false;history=[];
+  document.getElementById('gen-num').textContent='0';
+  resizeCanvas();
+  mkBalls();const c=getCounts();updLegend(c);recordHist(c);updCharts();
+  setMsg('60 individuos con 5 variantes de color. Presiona "¡Catástrofe!" para iniciar.');
+  updBtns();lastT=performance.now();raf=requestAnimationFrame(loop);
+}
+
+function triggerCat(){
+  if(locked||phase!=='idle')return;
+  locked=true;updBtns();
+  const n=parseInt(document.getElementById('sld').value);
+  const idx=[...Array(balls.length).keys()];shuf(idx);
+  survivorSet=new Set(idx.slice(0,Math.min(n,balls.length)));
+  phase='shake';phaseT=0;
+  setMsg('¡Catástrofe! Un evento aleatorio diezma la población...');
+}
+
+function addMutation(){
+  if(locked||phase!=='idle'){setMsg('Espera a que termine la animación actual.');return;}
+  const mi=COLORS.length-BASE_COLORS.length;
+  if(mi>=MUT_COLORS.length){setMsg('Máximo de variantes por mutación alcanzado (4).');return;}
+  const nc=MUT_COLORS[mi];COLORS.push(nc);
+  const idx=[...Array(balls.length).keys()];shuf(idx);
+  const nm=2+Math.floor(Math.random()*2);
+  idx.slice(0,nm).forEach(i=>{balls[i].ci=COLORS.length-1;balls[i].sc=.1;});
+  const c=getCounts();updLegend(c);
+  if(history.length>0)history[history.length-1]={...history[history.length-1],counts:padC(c),mut:true};
+  updCharts();
+  setMsg(`¡Mutación! Surgió "${nc.name}" en ${nm} individuos. Aplica una catástrofe para ver si se propaga o se pierde.`);
+}
+
+resizeCanvas();
+resetSim();
+</script>
+</body>
+</html>
